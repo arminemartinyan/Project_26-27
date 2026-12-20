@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: cropmarket
+      POSTGRES_USER: crop
+      POSTGRES_PASSWORD: crop   # local development only
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crop -d cropmarket"]
+      interval: 5s
+      retries: 12
+  app:                          # optional: `docker compose up --build` runs everything in containers
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/cropmarket
+      DB_USER: crop
+      DB_PASSWORD: crop
+    ports: ["8080:8080"]
