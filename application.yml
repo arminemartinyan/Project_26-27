@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/cropmarket}
+    username: ${DB_USER:crop}
+    password: ${DB_PASSWORD:crop}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+market:
+  escrow-rate: 0.20          # share of contract value locked from the buyer
+  price-floor-ratio: 0.60    # price never drops below 60% of base price
+  worker-delay-ms: 2000

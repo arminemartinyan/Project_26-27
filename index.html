@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crop Pool Marketplace - demo console</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --muted:#4a4a4a; --accent:#0b5c3b; --line:#b8b8b8; --ok:#0b5c3b; --bad:#9b1c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181a; --fg:#f2f2f2; --muted:#c4c4c4; --accent:#7fd4a8; --line:#555; --ok:#7fd4a8; --bad:#ff9b9b; } }
+  body { font: 1rem/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); margin:0; padding:1rem; max-width:62rem; margin-inline:auto; }
+  a.skip { position:absolute; left:-999px; } a.skip:focus { left:1rem; top:1rem; background:var(--bg); padding:.5rem; }
+  a { color:var(--accent); }
+  h1 { font-size:1.5rem; } h2 { font-size:1.15rem; margin-top:0; }
+  section { border:1px solid var(--line); border-radius:6px; padding:1rem; margin:1rem 0; }
+  label { display:block; margin:.5rem 0 .15rem; font-weight:600; }
+  input, select, button { font:inherit; padding:.4rem .6rem; border:1px solid var(--muted); border-radius:4px; background:var(--bg); color:var(--fg); }
+  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; margin:.75rem .5rem 0 0; }
+  @media (prefers-color-scheme: dark) { button { color:#000; } }
+  :focus-visible { outline:3px solid #ff9f1c; outline-offset:2px; }
+  table { border-collapse:collapse; width:100%; } th, td { border:1px solid var(--line); padding:.35rem .5rem; text-align:left; }
+  caption { text-align:left; font-weight:600; padding:.3rem 0; }
+  #status { min-height:1.5rem; font-weight:600; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header><h1>Crop Pool Marketplace - demo console</h1>
+<p>Demonstration data only. Prices are illustrative. API documentation: <a href="/swagger-ui.html">Swagger UI</a>.</p></header>
+<main id="main">
+<p id="status" role="status" aria-live="polite"></p>
+
+<section aria-labelledby="h-open"><h2 id="h-open">1. Open a demand pool (buyer)</h2>
+<form id="f-open">
+  <label for="commodity">Commodity</label><select id="commodity" required></select>
+  <label for="target">Target volume (kg)</label><input id="target" type="number" min="1" step="0.01" value="1000" required>
+  <label for="harvest">Harvest date</label><input id="harvest" type="date" required>
+  <label for="delivery">Delivery date</label><input id="delivery" type="date" required>
+  <button type="submit">Open pool</button>
+</form></section>
+
+<section aria-labelledby="h-join"><h2 id="h-join">2. Join a pool (supplier)</h2>
+<form id="f-join">
+  <label for="pool">Pool number</label><input id="pool" type="number" min="1" required>
+  <label for="supplier">Supplier</label><select id="supplier" required></select>
+  <label for="qty">Quantity (kg)</label><input id="qty" type="number" min="0.01" step="0.01" required>
+  <button type="submit">Join and reprice</button>
+</form></section>
+
+<section aria-labelledby="h-view"><h2 id="h-view">3. Pool details</h2>
+  <button type="button" id="refresh">Refresh</button>
+  <button type="button" id="deliver">Confirm delivery</button>
+  <button type="button" id="cancel">Cancel pool</button>
+  <p id="summary"></p>
+  <table><caption>Price history (each row is linked to the previous one by a hash)</caption>
+    <thead><tr><th scope="col">Pooled kg</th><th scope="col">Unit price (AMD/kg)</th><th scope="col">Reason</th></tr></thead>
+    <tbody id="history"></tbody></table>
+  <p id="verify"></p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const say = (text, bad) => { const s = $('status'); s.textContent = text; s.className = bad ? 'bad' : 'ok'; };
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || ('Request failed (' + r.status + ')'));
+  return data;
+}
+const opt = (v, t) => Object.assign(document.createElement('option'), { value: v, textContent: t });
+async function init() {
+  (await api('/commodities')).forEach(c => $('commodity').append(opt(c.id, c.name + ' (' + c.basePrice + ' AMD/kg)')));
+  (await api('/suppliers')).forEach(s => $('supplier').append(opt(s.id, s.name + ', ' + s.region)));
+  const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  $('harvest').value = day(30); $('delivery').value = day(31);
+}
+async function show() {
+  const id = $('pool').value; if (!id) return;
+  const d = await api('/pools/' + id), p = d.pool;
+  $('summary').textContent = 'Pool ' + p.id + ': status ' + p.status + '; pooled ' + p.pooledKg + ' of ' + p.targetKg + ' kg; current price ' + p.unitPrice + ' AMD/kg' + (p.contractNumber ? '; contract ' + p.contractNumber : '') + (d.escrow ? '; deposit ' + d.escrow.amount + ' AMD (' + d.escrow.status + ')' : '') + '.';
+  const tb = $('history'); tb.replaceChildren();
+  d.priceHistory.forEach(h => { const tr = tb.insertRow(); [h.pooledKg, h.unitPrice, h.explanation].forEach(v => tr.insertCell().textContent = v); });
+  const v = await api('/pools/' + id + '/verification');
+  $('verify').textContent = 'Integrity check: price history ' + (v.priceHistoryIntact ? 'intact' : 'BROKEN at entry ' + v.firstBrokenEntry) + (v.contractIntact === null ? '' : '; contract ' + (v.contractIntact ? 'intact' : 'ALTERED')) + '.';
+  $('verify').className = v.priceHistoryIntact && v.contractIntact !== false ? 'ok' : 'bad';
+}
+const act = (fn, msg) => async e => { e && e.preventDefault(); try { await fn(); say(msg); await show(); } catch (x) { say(x.message, true); } };
+$('f-open').addEventListener('submit', act(async () => {
+  const p = await api('/pools', 'POST', { buyerId: 1, commodityId: +$('commodity').value, targetKg: +$('target').value, harvestDate: $('harvest').value, deliveryDate: $('delivery').value });
+  $('pool').value = p.id;
+}, 'Pool opened.'));
+$('f-join').addEventListener('submit', act(() => api('/pools/' + $('pool').value + '/contributions', 'POST', { supplierId: +$('supplier').value, quantityKg: +$('qty').value }), 'Supplier joined; price recalculated.'));
+$('refresh').addEventListener('click', act(async () => {}, 'Refreshed.'));
+$('deliver').addEventListener('click', act(() => api('/pools/' + $('pool').value + '/delivery', 'POST'), 'Delivery confirmed.'));
+$('cancel').addEventListener('click', act(() => api('/pools/' + $('pool').value + '/cancel', 'POST'), 'Pool cancelled.'));
+init().catch(e => say(e.message, true));
+</script>
+</body>
+</html>
